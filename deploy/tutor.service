@@ -1,0 +1,16 @@
+[Unit]
+Description=Tutor
+After=network.target
+
+[Service]
+Type=simple
+User=tutor
+Group=tutor
+WorkingDirectory=/opt/tutor
+EnvironmentFile=/opt/tutor/.env
+ExecStart=/usr/bin/node dist/server/index.js
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

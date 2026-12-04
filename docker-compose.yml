@@ -1,0 +1,15 @@
+services:
+  tutor:
+    build: .
+    ports:
+      - "8741:8741"
+    environment:
+      PORT: "8741"
+      HOST: "0.0.0.0"
+      TUTOR_DATA: /data/tutor.db
+      TUTOR_TZ: Europe/Madrid
+      # 1 detrás de https (Cloudflare). En local, con http, pon 0.
+      TUTOR_COOKIE_SECURE: "1"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
