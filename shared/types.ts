@@ -32,7 +32,8 @@ export type ProblemKind =
   | "grid"
   | "write-number"
   | "operation"
-  | "fraction";
+  | "fraction"
+  | "word";
 
 export interface AnswerPart {
   key: string;
@@ -103,6 +104,7 @@ export interface Problem {
   a?: number;
   b?: number;
   showWord?: string;
+  unit?: string;
   parts?: AnswerPart[];
   rows?: WorkRow[];
   fraction?: FractionView;
@@ -147,6 +149,10 @@ export interface GeneratedSheet {
   problems: Problem[];
   sct: { minSec: number; maxSec: number } | null;
   test?: { maxSec: number; maxErrors: number };
+  perSide?: number;
+  format?: string;
+  diamond?: string;
+  paperTitle?: string;
 }
 
 export type Phase = "practice" | "level_test" | "complete";
@@ -181,6 +187,11 @@ export interface PublicSheet {
   test: { maxSec: number; maxErrors: number } | null;
   status: "active" | "correcting" | "done";
   problems: PublicProblem[];
+  perSide: number;
+  format: string;
+  diamond: string;
+  paperTitle: string;
+  absoluteNumber: number;
   solved: SolvedAnswer[];
   wrongIds: string[];
   first: { correct: number; total: number; ms: number } | null;

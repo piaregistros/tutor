@@ -113,34 +113,93 @@ export function prevImplementedLevel(code: LevelCode): LevelCode | null {
   return IMPLEMENTED_LEVELS[index - 1];
 }
 
-export function sheetSize(level: LevelCode, setIndex: number): number {
+export type PaperFormat = "large" | "horizontal" | "vertical" | "column" | "word" | "work";
+
+export interface SheetPlan {
+  perSide: number;
+  format: PaperFormat;
+  diamond: string;
+  title: string;
+}
+
+const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
+
+function roman(sheetIndex: number): string {
+  return ROMAN[sheetIndex] ?? String(sheetIndex + 1);
+}
+
+/** Word-problem sheets sit inside C, D and E. Tables stay as pure multiplication. */
+export function isWordSheet(level: LevelCode, setIndex: number, sheetIndex: number): boolean {
+  if (level !== "C" && level !== "D" && level !== "E") return false;
+  if (level === "C" && setIndex < 6) return false;
+  return sheetIndex % 5 === 3;
+}
+
+export function planFor(level: LevelCode, setIndex: number, sheetIndex: number): SheetPlan {
+  const part = roman(sheetIndex);
+  if (isWordSheet(level, setIndex, sheetIndex)) {
+    return {
+      perSide: 4,
+      format: "word",
+      diamond: "Resuelve los siguientes problemas.",
+      title: `Problemas ${part}`,
+    };
+  }
   switch (level) {
     case "6A":
-      return 8;
+      return { perSide: 7, format: "large", diamond: "Cuenta.", title: `Contar ${part}` };
     case "5A":
+      return { perSide: 7, format: "large", diamond: "Lee.", title: `Números ${part}` };
     case "4A":
-      return 10;
+      return { perSide: 7, format: "large", diamond: "Escribe.", title: `Escribir números ${part}` };
     case "3A":
-      return setIndex <= 3 ? 10 : 16;
+      if (setIndex <= 3) return { perSide: 7, format: "large", diamond: "Completa.", title: `Series hasta 120 ${part}` };
+      if (setIndex <= 7) {
+        return { perSide: 7, format: "large", diamond: "Suma.", title: `Sumar 1 (hasta ${20 + sheetIndex * 4} + 1) ${part}` };
+      }
+      if (setIndex <= 11) {
+        return { perSide: 7, format: "large", diamond: "Suma.", title: `Sumar 2 (hasta ${24 + sheetIndex * 4} + 2) ${part}` };
+      }
+      if (setIndex <= 15) {
+        return { perSide: 7, format: "large", diamond: "Suma.", title: `Sumar 3 (hasta ${20 + sheetIndex * 4} + 3) ${part}` };
+      }
+      return { perSide: 7, format: "large", diamond: "Suma.", title: `Sumar 1, 2 y 3 ${part}` };
     case "2A":
-      return 15;
+      return { perSide: 10, format: "horizontal", diamond: "Suma.", title: `Sumar hasta 20 ${part}` };
     case "A":
-      return 12;
+      if (setIndex <= 9) return { perSide: 10, format: "horizontal", diamond: "Suma.", title: `Sumar ${part}` };
+      if (setIndex <= 16) return { perSide: 10, format: "horizontal", diamond: "Resta.", title: `Restar ${part}` };
+      return { perSide: 10, format: "horizontal", diamond: "Resuelve.", title: `Repaso de sumas y restas ${part}` };
     case "B":
-      return 10;
+      if (setIndex >= 16) return { perSide: 8, format: "column", diamond: "Resuelve.", title: `Sumas y restas en columna ${part}` };
+      if ((setIndex >= 4 && setIndex <= 7) || (setIndex >= 12 && setIndex <= 15)) {
+        return { perSide: 8, format: "column", diamond: "Resta.", title: `Restar en columna ${part}` };
+      }
+      return { perSide: 8, format: "column", diamond: "Suma.", title: `Sumar en columna ${part}` };
     case "C":
-      if (setIndex <= 5) return 16;
-      if (setIndex <= 11) return 8;
-      return 10;
+      if (setIndex <= 5) {
+        const names = ["del 2", "del 3", "del 4", "del 5", "del 6 y del 7", "mezcladas"];
+        return { perSide: 12, format: "horizontal", diamond: "Multiplica.", title: `Tabla ${names[setIndex]} ${part}` };
+      }
+      if (setIndex <= 7) return { perSide: 12, format: "vertical", diamond: "Multiplica.", title: `Multiplicar por una cifra ${part}` };
+      if (setIndex <= 9) return { perSide: 12, format: "vertical", diamond: "Multiplica.", title: `Multiplicar tres cifras ${part}` };
+      if (setIndex <= 11) return { perSide: 8, format: "vertical", diamond: "Multiplica.", title: `Multiplicar cuatro cifras ${part}` };
+      if (setIndex <= 17) return { perSide: 10, format: "horizontal", diamond: "Divide.", title: `Dividir ${part}` };
+      return { perSide: 8, format: "horizontal", diamond: "Resuelve.", title: `Multiplicar y dividir ${part}` };
     case "D":
-      if (setIndex <= 7) return 6;
-      if (setIndex <= 15) return 4;
-      return 8;
+      if (setIndex <= 7) return { perSide: 4, format: "work", diamond: "Multiplica.", title: `Multiplicar ${part}` };
+      if (setIndex <= 10) return { perSide: 3, format: "work", diamond: "Multiplica.", title: `Multiplicar ${part}` };
+      if (setIndex <= 15) return { perSide: 3, format: "work", diamond: "Divide.", title: `Dividir ${part}` };
+      return { perSide: 4, format: "work", diamond: "Simplifica.", title: `Simplificar fracciones ${part}` };
     case "E":
-      return 8;
+      return { perSide: 4, format: "work", diamond: "Calcula.", title: `Fracciones ${part}` };
     default:
-      return 10;
+      return { perSide: 8, format: "horizontal", diamond: "Resuelve.", title: part };
   }
+}
+
+export function sheetSize(level: LevelCode, setIndex: number, sheetIndex = 0): number {
+  return planFor(level, setIndex, sheetIndex).perSide * 2;
 }
 
 export function describeSet(level: LevelCode, setIndex: number): string {

@@ -3,7 +3,7 @@ import { practiceStory } from "./copy.ts";
 import { predictFromPixels, type DigitModel } from "./digits.ts";
 import { generateLevelTest, generateSheet, hasColumnBorrow, hasColumnCarry, makePlacementProblem } from "./generators.ts";
 import { gradeProblems } from "./grading.ts";
-import { IMPLEMENTED_LEVELS, sheetSize } from "./levels.ts";
+import { IMPLEMENTED_LEVELS, planFor, sheetSize } from "./levels.ts";
 import { makeRng } from "./rng.ts";
 import { bandPassed, proposePlacement } from "./placement.ts";
 import { afterLevelTest, evaluateLevelTest, evaluateSet, nextAfterSet, starsForSheet } from "./progression.ts";
@@ -39,7 +39,8 @@ describe("generadores", () => {
       for (let setIndex = 0; setIndex < 20; setIndex += 1) {
         for (const sheetIndex of [0, 4, 9]) {
           const sheet = generateSheet(level, setIndex, sheetIndex, "familia");
-          expect(sheet.problems).toHaveLength(sheetSize(level, setIndex));
+          expect(sheet.problems).toHaveLength(sheetSize(level, setIndex, sheetIndex));
+          expect(sheet.perSide).toBe(planFor(level, setIndex, sheetIndex).perSide);
           expect(sheet.problems.map((problem) => problem.id)).toEqual(sheet.problems.map((_, index) => String(index + 1)));
           const again = generateSheet(level, setIndex, sheetIndex, "familia");
           expect(again).toEqual(sheet);
@@ -84,11 +85,41 @@ describe("generadores", () => {
         expect(problem.operator).toBe("*");
       }
       for (const problem of generateSheet("C", 13, sheet, "div").problems) {
+        if (problem.kind === "word") {
+          expect(problem.unit).toBeTruthy();
+          expect(problem.answer).toBeGreaterThan(0);
+          continue;
+        }
         expect(problem.operator).toBe("/");
         expect(problem.a! % problem.b!).toBe(0);
         expect(String(problem.a).length).toBe(2);
       }
     }
+  });
+
+  it("pone 14 ejercicios al principio, 24 en C y problemas redactados", () => {
+    expect(sheetSize("3A", 6, 1)).toBe(14);
+    expect(sheetSize("6A", 2, 0)).toBe(14);
+    expect(sheetSize("4A", 0, 4)).toBe(14);
+    expect(sheetSize("C", 7, 0)).toBe(24);
+    expect(sheetSize("C", 8, 2)).toBe(24);
+    const early = generateSheet("3A", 6, 2, "sumar");
+    expect(early.format).toBe("large");
+    expect(early.problems.every((problem) => problem.layout === "horizontal" && problem.b === 1)).toBe(true);
+    expect(early.paperTitle).toMatch(/Sumar 1/);
+    const mult = generateSheet("C", 7, 0, "laura");
+    expect(mult.format).toBe("vertical");
+    expect(mult.perSide).toBe(12);
+    expect(mult.diamond).toBe("Multiplica.");
+    expect(mult.problems.filter((problem) => problem.layout === "horizontal").map((problem) => problem.id)).toEqual(["6", "12", "18", "24"]);
+    expect(mult.problems.filter((problem) => problem.layout === "vertical")).toHaveLength(20);
+    const words = generateSheet("C", 7, 3, "laura");
+    expect(words.format).toBe("word");
+    expect(words.problems).toHaveLength(8);
+    expect(words.diamond).toBe("Resuelve los siguientes problemas.");
+    expect(words.problems.every((problem) => problem.kind === "word" && problem.unit && problem.prompt.includes("¿"))).toBe(true);
+    const later = generateSheet("D", 2, 3, "problemas");
+    expect(later.problems.every((problem) => problem.kind === "word")).toBe(true);
   });
 
   it("prepara la prueba de nivel y rechaza un nivel sin hojas", () => {

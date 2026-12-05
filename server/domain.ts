@@ -929,6 +929,7 @@ function finishedSheets(db: DB, childId: number, level: string, setIndex: number
 function presentSheet(row: SheetRow): PublicSheet {
   const payload = payloadOf(row);
   const number = row.sheet_index + 1;
+  const perSide = payload.perSide && payload.perSide > 0 ? payload.perSide : Math.max(1, Math.ceil(payload.problems.length / 2));
   return {
     id: row.id,
     kind: row.kind === "test" ? "test" : "practice",
@@ -945,6 +946,11 @@ function presentSheet(row: SheetRow): PublicSheet {
     test: payload.test ?? null,
     status: row.status === "correcting" ? "correcting" : row.status === "done" ? "done" : "active",
     problems: payload.problems.map(toPublicProblem),
+    perSide,
+    format: payload.format ?? "horizontal",
+    diamond: payload.diamond ?? payload.instruction,
+    paperTitle: payload.paperTitle ?? payload.title,
+    absoluteNumber: row.set_index < 0 ? 0 : row.set_index * 10 + row.sheet_index + 1,
     solved: parseSolved(row.solved_json),
     wrongIds: parseIds(row.wrong_json),
     first:

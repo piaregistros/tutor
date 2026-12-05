@@ -1,4 +1,4 @@
-import { describeSet, isImplemented, levelInfo, sheetSize } from "./levels.ts";
+import { isImplemented, levelInfo, planFor, sheetSize } from "./levels.ts";
 import type { Rng } from "./rng.ts";
 import { makeRng } from "./rng.ts";
 import { resolveLevelTest, resolveSct } from "./settings.ts";
@@ -379,9 +379,10 @@ function assertValid(problem: Problem): void {
   if (!Number.isInteger(problem.answer)) throw new Error("La respuesta no es un entero");
   if (problem.answer < 0) throw new Error("Respuesta negativa");
   if (!problem.prompt || !problem.speech) throw new Error("Falta el enunciado");
-  if (/kumon/i.test(`${problem.prompt} ${problem.speech} ${problem.showWord ?? ""}`)) {
+  if (/kumon/i.test(`${problem.prompt} ${problem.speech} ${problem.showWord ?? ""} ${problem.unit ?? ""}`)) {
     throw new Error("Texto no permitido");
   }
+  if (problem.kind === "word" && (!problem.unit || problem.answer <= 0)) throw new Error("El problema no cuadra");
   if (problem.interaction === "write" && !problem.parts?.length) {
     const width = problem.boxDigits ?? 1;
     if (String(problem.answer).length > width) throw new Error("La respuesta no cabe en la casilla");
@@ -474,7 +475,7 @@ function assertValid(problem: Problem): void {
 
 function gen6A(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
   const problems: Problem[] = [];
-  for (let i = 0; i < sheetSize("6A", setIndex); i += 1) {
+  for (let i = 0; i < sheetSize("6A", setIndex, sheetIndex); i += 1) {
     if (setIndex <= 3) problems.push(makeCountProblem(rng, rng.int(1, ramp(sheetIndex, 3, 5)), 5));
     else if (setIndex <= 7) problems.push(makeCountProblem(rng, rng.int(1, ramp(sheetIndex, 6, 10)), 10));
     else if (setIndex <= 11) problems.push(makeGroupsProblem(rng, rng.int(1, 10), 10));
@@ -487,7 +488,7 @@ function gen6A(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
 
 function gen5A(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
   const problems: Problem[] = [];
-  for (let i = 0; i < sheetSize("5A", setIndex); i += 1) {
+  for (let i = 0; i < sheetSize("5A", setIndex, sheetIndex); i += 1) {
     if (setIndex <= 2) problems.push(makeTapProblem(rng, rng.int(0, ramp(sheetIndex, 12, 20)), 0, 25));
     else if (setIndex <= 4) problems.push(makeTapProblem(rng, rng.int(10, ramp(sheetIndex, 30, 50)), 0, 60));
     else if (setIndex <= 9) {
@@ -505,7 +506,7 @@ function gen5A(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
 
 function gen4A(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
   const problems: Problem[] = [];
-  for (let i = 0; i < sheetSize("4A", setIndex); i += 1) {
+  for (let i = 0; i < sheetSize("4A", setIndex, sheetIndex); i += 1) {
     if (setIndex <= 4) problems.push(makeWriteNumber(rng.int(0, ramp(sheetIndex, 10, 20)), 2));
     else if (setIndex <= 9) problems.push(makeWriteNumber(rng.int(10, ramp(sheetIndex, 30, 50)), 2));
     else if (setIndex <= 14) {
@@ -522,7 +523,7 @@ function gen4A(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
 function gen3A(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
   const problems: Problem[] = [];
   if (setIndex <= 3) {
-    for (let i = 0; i < sheetSize("3A", setIndex); i += 1) {
+    for (let i = 0; i < sheetSize("3A", setIndex, sheetIndex); i += 1) {
       const step = setIndex === 3 && i % 3 === 0 ? (rng.chance(0.5) ? 2 : 5) : 1;
       const startMax = Math.max(0, 120 - step * 4);
       problems.push(makeMissing(rng, rng.int(0, startMax), step, 5, "write", 0, 140, 3));
@@ -530,7 +531,7 @@ function gen3A(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
     return problems;
   }
   const fixed = setIndex <= 7 ? 1 : setIndex <= 11 ? 2 : setIndex <= 15 ? 3 : 0;
-  for (let i = 0; i < sheetSize("3A", setIndex); i += 1) {
+  for (let i = 0; i < sheetSize("3A", setIndex, sheetIndex); i += 1) {
     const addend = fixed === 0 ? rng.int(1, 3) : fixed;
     const maxA = ramp(sheetIndex, 8, addend === 1 ? 36 : addend === 2 ? 48 : 60);
     problems.push(makeOp(rng.int(0, maxA), addend, "+", "horizontal", 2));
@@ -542,7 +543,7 @@ const ADDENDS_2A = [4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 10, 10];
 
 function gen2A(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
   const problems: Problem[] = [];
-  for (let i = 0; i < sheetSize("2A", setIndex); i += 1) {
+  for (let i = 0; i < sheetSize("2A", setIndex, sheetIndex); i += 1) {
     const addend = setIndex >= 16 ? rng.int(4, 10) : ADDENDS_2A[setIndex];
     const maxA = Math.min(20 - addend, ramp(sheetIndex, Math.min(8, 20 - addend), 20 - addend));
     problems.push(makeOp(rng.int(0, Math.max(0, maxA)), addend, "+", "horizontal", 2));
@@ -552,7 +553,7 @@ function gen2A(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
 
 function genA(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
   const problems: Problem[] = [];
-  for (let i = 0; i < sheetSize("A", setIndex); i += 1) {
+  for (let i = 0; i < sheetSize("A", setIndex, sheetIndex); i += 1) {
     if (setIndex <= 2) {
       const carry = rng.chance(sheetIndex >= 5 ? 0.75 : 0.35);
       const { a, b } = addOneDigit(rng, carry);
@@ -578,9 +579,9 @@ function genA(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
   return problems;
 }
 
-function genB(setIndex: number, _sheetIndex: number, rng: Rng): Problem[] {
+function genB(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
   const problems: Problem[] = [];
-  for (let i = 0; i < sheetSize("B", setIndex); i += 1) {
+  for (let i = 0; i < sheetSize("B", setIndex, sheetIndex); i += 1) {
     if (setIndex <= 3) {
       const { a, b } = addDigits(rng, 2, setIndex <= 1 ? "no" : "yes");
       problems.push(makeOp(a, b, "+", "vertical", 3));
@@ -625,12 +626,13 @@ function exactQuotient(rng: Rng, dividendDigits: number): { a: number; b: number
   return { a: dividend, b: divisor };
 }
 
-function genC(setIndex: number, _sheetIndex: number, rng: Rng): Problem[] {
+function genC(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
   const problems: Problem[] = [];
+  const count = sheetSize("C", setIndex, sheetIndex);
   if (setIndex <= 5) {
     const tables = [[2], [3], [4], [5], [6, 7], [2, 3, 4, 5, 6, 7, 8, 9]][setIndex];
     const used = new Set<string>();
-    for (let i = 0; i < sheetSize("C", setIndex); i += 1) {
+    for (let i = 0; i < count; i += 1) {
       let left = rng.pick(tables);
       let right = rng.int(0, 10);
       let guard = 0;
@@ -646,30 +648,137 @@ function genC(setIndex: number, _sheetIndex: number, rng: Rng): Problem[] {
   }
   if (setIndex <= 11) {
     const digits = setIndex <= 7 ? 2 : setIndex <= 9 ? 3 : 4;
-    const box = digits === 2 ? 3 : digits === 3 ? 4 : 5;
-    const min = 10 ** (digits - 1);
-    const max = 10 ** digits - 1;
-    for (let i = 0; i < sheetSize("C", setIndex); i += 1) {
-      problems.push(makeOp(rng.int(min, max), rng.int(2, 9), "*", "vertical", box));
+    const perSide = count / 2;
+    const column = Math.max(1, perSide / 2);
+    for (let i = 0; i < count; i += 1) {
+      const pos = i % perSide;
+      const tail = pos % column === column - 1;
+      const a = rng.int(10 ** (digits - 1), 10 ** digits - 1);
+      const b = rng.int(2, 9);
+      problems.push(makeOp(a, b, "*", tail ? "horizontal" : "vertical", String(a * b).length));
     }
     return problems;
   }
   if (setIndex <= 17) {
     const digits = setIndex <= 14 ? 2 : 3;
-    const box = digits === 2 ? 2 : 3;
-    for (let i = 0; i < sheetSize("C", setIndex); i += 1) {
+    for (let i = 0; i < count; i += 1) {
       const { a, b } = exactQuotient(rng, digits);
-      problems.push(makeOp(a, b, "/", "horizontal", box));
+      problems.push(makeOp(a, b, "/", "horizontal", String(Math.round(a / b)).length));
     }
     return problems;
   }
-  for (let i = 0; i < sheetSize("C", setIndex); i += 1) {
-    if (i % 2 === 0) problems.push(makeOp(rng.int(12, 99), rng.int(2, 9), "*", "vertical", 3));
-    else {
+  for (let i = 0; i < count; i += 1) {
+    if (i % 2 === 0) {
+      const a = rng.int(12, 99);
+      const b = rng.int(2, 9);
+      problems.push(makeOp(a, b, "*", "vertical", String(a * b).length));
+    } else {
       const { a, b } = exactQuotient(rng, 2);
-      problems.push(makeOp(a, b, "/", "horizontal", 2));
+      problems.push(makeOp(a, b, "/", "horizontal", String(Math.round(a / b)).length));
     }
   }
+  return problems;
+}
+
+function wordProduct(rng: Rng): Problem {
+  const each = rng.int(12, 90);
+  const times = rng.int(2, 9);
+  const answer = each * times;
+  const scene = rng.pick([
+    {
+      prompt: `Hay ${times} cajas. En cada caja hay ${each} lápices. ¿Cuántos lápices hay en total?`,
+      unit: "lápices",
+      speech: `Hay ${times} cajas de ${each} lápices. ¿Cuántos lápices hay?`,
+    },
+    {
+      prompt: `Un autobús recorre ${each} km cada hora. ¿Cuántos kilómetros recorre en ${times} horas?`,
+      unit: "km",
+      speech: `${each} kilómetros cada hora, durante ${times} horas. ¿Cuántos kilómetros son?`,
+    },
+    {
+      prompt: `Cada estante tiene ${each} libros. Si hay ${times} estantes, ¿cuántos libros hay?`,
+      unit: "libros",
+      speech: `${times} estantes de ${each} libros. ¿Cuántos libros hay?`,
+    },
+    {
+      prompt: `Una cuerda mide ${each} cm. Si ponemos ${times} cuerdas seguidas, ¿cuánto miden?`,
+      unit: "cm",
+      speech: `${times} cuerdas de ${each} centímetros. ¿Cuánto miden juntas?`,
+    },
+    {
+      prompt: `En cada bolsa hay ${each} canicas. ¿Cuántas canicas hay en ${times} bolsas?`,
+      unit: "canicas",
+      speech: `${times} bolsas de ${each} canicas. ¿Cuántas canicas hay?`,
+    },
+    {
+      prompt: `Cada bandeja trae ${each} galletas. Si hay ${times} bandejas, ¿cuántas galletas hay?`,
+      unit: "galletas",
+      speech: `${times} bandejas de ${each} galletas. ¿Cuántas galletas hay?`,
+    },
+  ]);
+  return {
+    id: "",
+    kind: "word",
+    interaction: "write",
+    prompt: scene.prompt,
+    speech: scene.speech,
+    answer,
+    boxDigits: String(answer).length,
+    unit: scene.unit,
+  };
+}
+
+function wordDivision(rng: Rng): Problem {
+  const groups = rng.int(2, 9);
+  const each = rng.int(4, 12);
+  const total = groups * each;
+  const scene = rng.pick([
+    {
+      prompt: `Hay ${total} caramelos para ${groups} niños. Si todos reciben los mismos, ¿cuántos le tocan a cada uno?`,
+      unit: "caramelos",
+      speech: `${total} caramelos entre ${groups}. ¿Cuántos tocan a cada uno?`,
+    },
+    {
+      prompt: `Un cuaderno de ${total} pegatinas se reparte entre ${groups} amigos. ¿Cuántas pegatinas recibe cada amigo?`,
+      unit: "pegatinas",
+      speech: `${total} pegatinas entre ${groups}. ¿Cuántas recibe cada uno?`,
+    },
+    {
+      prompt: `${total} páginas se encuadernan en ${groups} cuadernos iguales. ¿Cuántas páginas tiene cada cuaderno?`,
+      unit: "páginas",
+      speech: `${total} páginas en ${groups} cuadernos. ¿Cuántas páginas tiene cada uno?`,
+    },
+    {
+      prompt: `Hay ${total} sillas en ${groups} filas iguales. ¿Cuántas sillas hay en cada fila?`,
+      unit: "sillas",
+      speech: `${total} sillas en ${groups} filas. ¿Cuántas hay en cada fila?`,
+    },
+  ]);
+  return {
+    id: "",
+    kind: "word",
+    interaction: "write",
+    prompt: scene.prompt,
+    speech: scene.speech,
+    answer: each,
+    boxDigits: String(each).length,
+    unit: scene.unit,
+  };
+}
+
+function genWords(rng: Rng, count: number, level: LevelCode, setIndex: number): Problem[] {
+  const division = (level === "C" && setIndex >= 12 && setIndex <= 17) || (level === "D" && setIndex >= 11 && setIndex <= 15);
+  const problems: Problem[] = [];
+  const used = new Set<string>();
+  let guard = 0;
+  while (problems.length < count && guard < 100) {
+    guard += 1;
+    const problem = division ? wordDivision(rng) : wordProduct(rng);
+    if (used.has(problem.prompt)) continue;
+    used.add(problem.prompt);
+    problems.push(problem);
+  }
+  if (problems.length < count) throw new Error("No hay suficientes problemas");
   return problems;
 }
 
@@ -867,9 +976,9 @@ function twoByTwo(rng: Rng): [number, number] {
   return [rng.int(12, 89), rng.int(12, 89)];
 }
 
-function genD(setIndex: number, _sheetIndex: number, rng: Rng): Problem[] {
+function genD(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
   const problems: Problem[] = [];
-  const count = sheetSize("D", setIndex);
+  const count = sheetSize("D", setIndex, sheetIndex);
   for (let i = 0; i < count; i += 1) {
     if (setIndex <= 3) {
       const [a, b] = twoByTwo(rng);
@@ -899,9 +1008,9 @@ function genD(setIndex: number, _sheetIndex: number, rng: Rng): Problem[] {
   return problems;
 }
 
-function genE(setIndex: number, _sheetIndex: number, rng: Rng): Problem[] {
+function genE(setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
   const problems: Problem[] = [];
-  for (let i = 0; i < sheetSize("E", setIndex); i += 1) {
+  for (let i = 0; i < sheetSize("E", setIndex, sheetIndex); i += 1) {
     if (setIndex <= 5) {
       const [left, right] = setIndex <= 2 ? friendlyPair(rng) : generalPair(rng, false);
       problems.push(makeFraction(left, right, "+", 2));
@@ -942,10 +1051,11 @@ const GENERATORS: Partial<Record<LevelCode, (setIndex: number, sheetIndex: numbe
 };
 
 function runGenerator(level: LevelCode, setIndex: number, sheetIndex: number, rng: Rng): Problem[] {
+  const plan = planFor(level, setIndex, sheetIndex);
   const generate = GENERATORS[level];
   if (!generate) throw new Error(`El nivel ${level} todavía no tiene hojas.`);
-  const problems = generate(setIndex, sheetIndex, rng);
-  if (problems.length !== sheetSize(level, setIndex)) {
+  const problems = plan.format === "word" ? genWords(rng, plan.perSide * 2, level, setIndex) : generate(setIndex, sheetIndex, rng);
+  if (problems.length !== plan.perSide * 2) {
     throw new Error(`El nivel ${level} grupo ${setIndex + 1} no tiene el número de ejercicios previsto`);
   }
   problems.forEach(assertValid);
@@ -963,6 +1073,7 @@ export function generateSheet(
   if (!Number.isInteger(setIndex) || setIndex < 0 || setIndex > 19) throw new Error("Grupo fuera de rango");
   if (!Number.isInteger(sheetIndex) || sheetIndex < 0 || sheetIndex > 9) throw new Error("Hoja fuera de rango");
   const rng = makeRng(`${seed}|${level}|${setIndex}|${sheetIndex}`);
+  const plan = planFor(level, setIndex, sheetIndex);
   const problems = runGenerator(level, setIndex, sheetIndex, rng).map((problem, index) => ({
     ...problem,
     id: String(index + 1),
@@ -973,12 +1084,16 @@ export function generateSheet(
     setIndex,
     sheetIndex,
     seed,
-    title: info.title,
-    instruction: describeSet(level, setIndex),
-    speech: describeSet(level, setIndex),
+    title: plan.title,
+    instruction: plan.diamond,
+    speech: `${plan.diamond} ${plan.title}`,
     timed: info.hasSct,
     problems,
     sct: resolveSct(level, setIndex, settings),
+    perSide: plan.perSide,
+    format: plan.format,
+    diamond: plan.diamond,
+    paperTitle: plan.title,
   };
 }
 
@@ -1018,6 +1133,10 @@ export function generateLevelTest(level: LevelCode, seed: string, settings: Chil
     problems,
     sct: null,
     test: { maxSec: rule.maxSec, maxErrors: rule.maxErrors },
+    perSide: Math.ceil(problems.length / 2) || 1,
+    format: "work",
+    diamond: "Resuelve.",
+    paperTitle: `Prueba de ${levelTitleSafe(level)}`,
   };
 }
 
