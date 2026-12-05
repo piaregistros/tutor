@@ -29,6 +29,12 @@ export function answerFields(problem: GradableProblem): { id: string; answer: nu
   return [{ id: problem.id, answer: problem.answer }];
 }
 
+/** 100, then five points off for each mistake on the first try. */
+export function pointsFor(errors: number): number {
+  if (!Number.isFinite(errors) || errors <= 0) return 100;
+  return Math.max(0, 100 - Math.trunc(errors) * 5);
+}
+
 /** A problem counts once. It is right only when every box matches. */
 export function gradeProblems(
   problems: GradableProblem[],

@@ -1,7 +1,7 @@
 import { describeSet, IMPLEMENTED_LEVELS, isImplemented, levelTitle, prevImplementedLevel } from "../shared/levels.ts";
 import { generateLevelTest, generateSheet } from "../shared/generators.ts";
 import { makePlacementProblem } from "../shared/generators.ts";
-import { gradeProblems } from "../shared/grading.ts";
+import { gradeProblems, pointsFor } from "../shared/grading.ts";
 import { bandPassed, proposePlacement, type BandScore, type PlacementProposal } from "../shared/placement.ts";
 import {
   afterLevelTest,
@@ -82,6 +82,7 @@ interface SheetRow {
   first_correct: number | null;
   first_total: number | null;
   first_ms: number | null;
+  first_score: number | null;
   correction_ms: number;
   correction_rounds: number;
   stars: number | null;
@@ -170,6 +171,11 @@ export function childHome(db: DB, childId: number) {
   );
   const position = positionOf(child);
   const done = position.phase === "practice" ? position.setIndex * 10 + position.nextSheet : 200;
+  const sheetNumber = position.phase === "practice" ? done + 1 : 200;
+  const packetFrom = Math.floor((Math.min(200, Math.max(1, sheetNumber)) - 1) / 5) * 5 + 1;
+  const pendingCorrection = Boolean(
+    db.get("SELECT id FROM sheets WHERE child_id = ? AND kind = 'practice' AND status = 'correcting'", child.id),
+  );
   return {
     id: child.id,
     name: child.name,
@@ -181,6 +187,50 @@ export function childHome(db: DB, childId: number) {
     daily,
     levelProgress: { done: Math.min(200, done), total: 200 },
     resume,
+    sheetNumber,
+    packetFrom,
+    packetTo: Math.min(200, packetFrom + 4),
+    pendingCorrection,
+    errorThreshold: settings.errorThreshold,
+    family: listPicker(db).map((item) => ({ id: item.id, name: item.name, hasPin: item.hasPin })),
+  };
+}
+
+export function childRecords(db: DB, childId: number) {
+  const child = loadChild(db, childId);
+  const settings = settingsOf(child);
+  const sheets = db.all<SheetRow>(
+    `SELECT * FROM sheets
+     WHERE child_id = ? AND status = 'done' AND kind = 'practice'
+     ORDER BY session_day ASC, completed_at ASC, id ASC`,
+    child.id,
+  );
+  const sessions = db.all<{ day: string; duration_ms: number; sheets_done: number }>(
+    "SELECT day, duration_ms, sheets_done FROM practice_sessions WHERE child_id = ? ORDER BY day ASC",
+    child.id,
+  );
+  return {
+    name: child.name,
+    level: child.level,
+    threshold: settings.errorThreshold,
+    totalSheets: sheets.length,
+    sessions: sessions.map((session) => ({
+      day: session.day,
+      minutes: Math.max(session.sheets_done > 0 ? 1 : 0, Math.round(session.duration_ms / 60000)),
+      seconds: Math.round(session.duration_ms / 1000),
+      sheetsDone: session.sheets_done,
+    })),
+    sheets: sheets.map((sheet) => {
+      const errors = Math.max(0, (sheet.first_total ?? 0) - (sheet.first_correct ?? 0));
+      return {
+        day: sheet.session_day,
+        level: sheet.level,
+        number: sheet.set_index * 10 + sheet.sheet_index + 1,
+        score: sheet.first_score ?? pointsFor(errors),
+        errors,
+        seconds: Math.round((sheet.first_ms ?? 0) / 1000),
+      };
+    }),
   };
 }
 
@@ -247,14 +297,16 @@ export function submitPractice(db: DB, childId: number, sheetId: number, answers
       firstMs = slice;
       solved = grade.solvedFields;
       wrongIds = grade.wrongIds;
+      const firstScore = pointsFor((firstTotal ?? 0) - (firstCorrect ?? 0));
       db.run(
         `UPDATE sheets
-         SET first_correct = ?, first_total = ?, first_ms = ?, first_submitted_at = ?, last_mark_at = ?,
+         SET first_correct = ?, first_total = ?, first_ms = ?, first_score = ?, first_submitted_at = ?, last_mark_at = ?,
              solved_json = ?, wrong_json = ?, status = ?
          WHERE id = ?`,
         firstCorrect,
         firstTotal,
         firstMs,
+        firstScore,
         stamp,
         stamp,
         JSON.stringify(solved),

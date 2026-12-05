@@ -17,6 +17,7 @@ export function openDatabase(file: string): DB {
   sqlite.exec("PRAGMA foreign_keys = ON");
   sqlite.exec("PRAGMA busy_timeout = 3000");
   sqlite.exec(SCHEMA);
+  migrate(sqlite);
   return {
     exec(sql) {
       sqlite.exec(sql);
@@ -40,6 +41,17 @@ export function openDatabase(file: string): DB {
       sqlite.close();
     },
   };
+}
+
+function migrate(sqlite: DatabaseSync): void {
+  const current = sqlite.prepare("SELECT value FROM meta WHERE key = 'schema'").get() as { value: string } | undefined;
+  const version = Number(current?.value ?? "1");
+  if (version >= 2) return;
+  const columns = sqlite.prepare("PRAGMA table_info(sheets)").all() as { name: string }[];
+  if (!columns.some((column) => column.name === "first_score")) {
+    sqlite.exec("ALTER TABLE sheets ADD COLUMN first_score INTEGER");
+  }
+  sqlite.prepare("UPDATE meta SET value = '2' WHERE key = 'schema'").run();
 }
 
 const SCHEMA = `

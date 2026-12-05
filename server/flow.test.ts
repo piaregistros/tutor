@@ -7,6 +7,7 @@ import { setClock } from "./clock.ts";
 import { openDatabase } from "./db.ts";
 import {
   childHome,
+  childRecords,
   moveChild,
   openPractice,
   setupFamily,
@@ -101,6 +102,30 @@ describe("sesión y progresión guardadas", () => {
     }
     expect(childHome(db, childId).position).toMatchObject({ level: "4A", setIndex: 0, setAttempt: 2 });
     expect(lastStory).toMatch(/soltura/);
+    db.close();
+  });
+});
+
+describe("notas y registro", () => {
+  it("guarda la nota de la primera vez y no pierde la hoja al migrar", () => {
+    const db = tempDb();
+    const columns = db.all<{ name: string }>("PRAGMA table_info(sheets)");
+    expect(columns.some((column) => column.name === "first_score")).toBe(true);
+    expect(db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'schema'")?.value).toBe("2");
+    const childId = setupFamily(db, "1234", "Laura", "luna");
+    moveChild(db, childId, { action: "jump", level: "C", setIndex: 9 });
+    const opened = openPractice(db, childId);
+    submitPractice(db, childId, opened.id, answersOf(db, opened.id, 2), 30_000);
+    const fixed = submitPractice(db, childId, opened.id, answersOf(db, opened.id), 5_000);
+    expect(fixed.completed).toBe(true);
+    expect(fixed.firstErrors).toBe(2);
+    const home = childHome(db, childId);
+    expect(home.sheetNumber).toBe(92);
+    expect(home.packetFrom).toBe(91);
+    expect(home.packetTo).toBe(95);
+    const records = childRecords(db, childId);
+    expect(records.sheets[0]).toMatchObject({ level: "C", number: 91, score: 90, errors: 2 });
+    expect(records.threshold).toBe(2);
     db.close();
   });
 });

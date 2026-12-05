@@ -12,6 +12,7 @@ import {
   checkChildPin,
   checkParentPin,
   childHome,
+  childRecords,
   confirmPlacement,
   deleteChild,
   exportChild,
@@ -174,6 +175,7 @@ export async function buildApp(dataPath: string, options?: { logger?: boolean })
   });
 
   app.get("/api/child/home", async (request) => childHome(db, requireChild(request)));
+  app.get("/api/child/records", async (request) => childRecords(db, requireChild(request)));
   app.post("/api/child/sheet", async (request) => openPractice(db, requireChild(request)));
   app.post("/api/child/sheet/:id/submit", async (request) => {
     const childId = requireChild(request);
