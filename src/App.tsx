@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ChildHomePage, GatePage } from "./home.tsx";
 import { ChildAdmin, InkLab, ParentPage } from "./parent.tsx";
 import { PlacementPage, SheetPage, TestPage } from "./practice.tsx";
+import { HistoryPage, RecordsPage } from "./records.tsx";
 import { Luma } from "./visuals.tsx";
 
 export function App() {
@@ -12,6 +13,8 @@ export function App() {
         <Routes>
           <Route path="/" element={<GatePage />} />
           <Route path="/nino/:id" element={<ChildHomePage />} />
+          <Route path="/nino/:id/registro" element={<RecordsPage />} />
+          <Route path="/nino/:id/historial" element={<HistoryPage />} />
           <Route path="/nino/:id/hoja" element={<SheetPage />} />
           <Route path="/nino/:id/colocacion" element={<PlacementPage />} />
           <Route path="/nino/:id/prueba" element={<TestPage />} />

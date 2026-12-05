@@ -1,12 +1,50 @@
 import type { PublicProblem } from "../shared/types.ts";
 import { fieldId } from "../shared/types.ts";
-import { InkPad, useInk } from "./ink.tsx";
+import { InkPad, ScratchPad, useInk } from "./ink.tsx";
 import { speak } from "./speech.ts";
 import { DotField, SpeakerIcon } from "./visuals.tsx";
 
 const SYMBOL: Record<string, string> = { "+": "+", "-": "−", "*": "×", "/": "÷" };
 
-export function ProblemView({ problem, index, stamp }: { problem: PublicProblem; index?: number; stamp: string }) {
+export function ProblemView({
+  problem,
+  index,
+  stamp,
+  paper = false,
+  marked = false,
+  wrong = false,
+}: {
+  problem: PublicProblem;
+  index?: number;
+  stamp: string;
+  paper?: boolean;
+  marked?: boolean;
+  wrong?: boolean;
+}) {
+  if (paper) {
+    return (
+      <article className={`ex ${problem.kind} ${problem.layout ?? ""} ${wrong ? "is-wrong" : ""}`} id={`problem-${problem.id}`}>
+        <div className="ex-label">
+          {marked && wrong && (
+            <span className="mark-x" aria-label="Incorrecto">
+              ×
+            </span>
+          )}
+          <span className="ex-num">({(index ?? 0) + 1})</span>
+        </div>
+        <div className="ex-body">
+          {problem.kind === "word" ? (
+            <WordProblem problem={problem} stamp={stamp} />
+          ) : (
+            <>
+              {problem.kind !== "operation" && <p className="ex-prompt">{problem.prompt}</p>}
+              <ProblemBody problem={problem} stamp={stamp} bare />
+            </>
+          )}
+        </div>
+      </article>
+    );
+  }
   return (
     <article className="problem" id={`problem-${problem.id}`}>
       <header className="problem-head">
@@ -19,12 +57,27 @@ export function ProblemView({ problem, index, stamp }: { problem: PublicProblem;
           <SpeakerIcon />
         </button>
       </header>
-      <ProblemBody problem={problem} stamp={stamp} />
+      <ProblemBody problem={problem} stamp={stamp} bare={false} />
     </article>
   );
 }
 
-function ProblemBody({ problem, stamp }: { problem: PublicProblem; stamp: string }) {
+function WordProblem({ problem, stamp }: { problem: PublicProblem; stamp: string }) {
+  return (
+    <div className="word-problem">
+      <p>{problem.prompt}</p>
+      <p className="work-hint">(Muestra cómo lo has hecho.)</p>
+      <ScratchPad stamp={`${stamp}:scratch:${problem.id}`} />
+      <div className="resp">
+        <span>(Resp.)</span>
+        <InkPad id={problem.id} digits={problem.boxDigits ?? 3} stamp={stamp} bare />
+        {problem.unit && <span className="unit">{problem.unit}</span>}
+      </div>
+    </div>
+  );
+}
+
+function ProblemBody({ problem, stamp, bare }: { problem: PublicProblem; stamp: string; bare: boolean }) {
   if (problem.kind === "count" && problem.dots) {
     return (
       <>
@@ -34,10 +87,10 @@ function ProblemBody({ problem, stamp }: { problem: PublicProblem; stamp: string
     );
   }
   if (problem.kind === "groups" && problem.groups) return <GroupChoices problem={problem} />;
-  if (problem.layout === "long-multiply" && problem.rows) return <LongMultiply problem={problem} stamp={stamp} />;
-  if (problem.layout === "long-division" && problem.longDivision) return <LongDivision problem={problem} stamp={stamp} />;
-  if (problem.kind === "fraction" && problem.fraction) return <FractionProblem problem={problem} stamp={stamp} />;
-  if (problem.kind === "operation") return <Operation problem={problem} stamp={stamp} />;
+  if (problem.layout === "long-multiply" && problem.rows) return <LongMultiply problem={problem} stamp={stamp} bare={bare} />;
+  if (problem.layout === "long-division" && problem.longDivision) return <LongDivision problem={problem} stamp={stamp} bare={bare} />;
+  if (problem.kind === "fraction" && problem.fraction) return <FractionProblem problem={problem} stamp={stamp} bare={bare} />;
+  if (problem.kind === "operation") return <Operation problem={problem} stamp={stamp} bare={bare} />;
   if (problem.kind === "missing" && problem.sequence) {
     return (
       <>
@@ -45,7 +98,7 @@ function ProblemBody({ problem, stamp }: { problem: PublicProblem; stamp: string
           {problem.sequence.map((value, index) =>
             value == null ? (
               problem.interaction === "write" ? (
-                <InkPad key={index} id={problem.id} digits={problem.boxDigits ?? 2} stamp={stamp} />
+                <InkPad key={index} id={problem.id} digits={problem.boxDigits ?? 2} stamp={stamp} bare={bare} />
               ) : (
                 <span key={index} className="chip missing">
                   ?
@@ -73,7 +126,7 @@ function ProblemBody({ problem, stamp }: { problem: PublicProblem; stamp: string
                   <td key={cellIndex}>
                     {cell == null ? (
                       problem.interaction === "write" ? (
-                        <InkPad id={problem.id} digits={problem.boxDigits ?? 2} stamp={stamp} />
+                        <InkPad id={problem.id} digits={problem.boxDigits ?? 2} stamp={stamp} bare={bare} />
                       ) : (
                         <span className="chip missing">?</span>
                       )
@@ -91,14 +144,22 @@ function ProblemBody({ problem, stamp }: { problem: PublicProblem; stamp: string
     );
   }
   if (problem.interaction === "choice") return <Choices problem={problem} />;
-  return <InkPad id={problem.id} digits={problem.boxDigits ?? 2} stamp={stamp} />;
+  if (bare && problem.kind === "write-number") {
+    return (
+      <div className="eq">
+        {problem.showWord && <span className="word-inline">{problem.showWord}</span>}
+        <InkPad id={problem.id} digits={problem.boxDigits ?? 2} stamp={stamp} bare />
+      </div>
+    );
+  }
+  return <InkPad id={problem.id} digits={problem.boxDigits ?? 2} stamp={stamp} bare={bare} />;
 }
 
 function digitsFor(problem: PublicProblem, key: string): number {
   return problem.parts?.find((part) => part.key === key)?.boxDigits ?? problem.boxDigits ?? 2;
 }
 
-function LongMultiply({ problem, stamp }: { problem: PublicProblem; stamp: string }) {
+function LongMultiply({ problem, stamp, bare }: { problem: PublicProblem; stamp: string; bare: boolean }) {
   return (
     <div className="long-multiply">
       {(problem.rows ?? []).map((row, index) => {
@@ -106,7 +167,7 @@ function LongMultiply({ problem, stamp }: { problem: PublicProblem; stamp: strin
         if (row.kind === "slot" && row.slot) {
           return (
             <div key={index} className="lm-slot" style={{ marginRight: `${(row.indent ?? 0) * 22}px` }}>
-              <InkPad id={fieldId(problem.id, row.slot)} digits={digitsFor(problem, row.slot)} stamp={stamp} />
+              <InkPad id={fieldId(problem.id, row.slot)} digits={digitsFor(problem, row.slot)} stamp={stamp} bare={bare} />
             </div>
           );
         }
@@ -121,13 +182,13 @@ function LongMultiply({ problem, stamp }: { problem: PublicProblem; stamp: strin
   );
 }
 
-function LongDivision({ problem, stamp }: { problem: PublicProblem; stamp: string }) {
+function LongDivision({ problem, stamp, bare }: { problem: PublicProblem; stamp: string; bare: boolean }) {
   const work = problem.longDivision;
   if (!work) return null;
   return (
     <div className="long-div">
       <div className="ld-q">
-        <InkPad id={fieldId(problem.id, work.quotientSlot)} digits={digitsFor(problem, work.quotientSlot)} stamp={stamp} />
+        <InkPad id={fieldId(problem.id, work.quotientSlot)} digits={digitsFor(problem, work.quotientSlot)} stamp={stamp} bare={bare} />
       </div>
       <div className="ld-main">
         <div className="ld-divisor">{work.divisor}</div>
@@ -135,14 +196,14 @@ function LongDivision({ problem, stamp }: { problem: PublicProblem; stamp: strin
           <div className="ld-dividend">{work.dividend}</div>
           {work.steps.map((step) => (
             <div key={step.productSlot} className="ld-step">
-              <InkPad id={fieldId(problem.id, step.productSlot)} digits={digitsFor(problem, step.productSlot)} stamp={stamp} />
+              <InkPad id={fieldId(problem.id, step.productSlot)} digits={digitsFor(problem, step.productSlot)} stamp={stamp} bare={bare} />
               <div className="v-line" />
               {step.shown != null && <div className="ld-shown">{step.shown}</div>}
             </div>
           ))}
           <div className="ld-rem">
             <span>resto</span>
-            <InkPad id={fieldId(problem.id, work.remainderSlot)} digits={digitsFor(problem, work.remainderSlot)} stamp={stamp} />
+            <InkPad id={fieldId(problem.id, work.remainderSlot)} digits={digitsFor(problem, work.remainderSlot)} stamp={stamp} bare={bare} />
           </div>
         </div>
       </div>
@@ -150,7 +211,7 @@ function LongDivision({ problem, stamp }: { problem: PublicProblem; stamp: strin
   );
 }
 
-function FractionProblem({ problem, stamp }: { problem: PublicProblem; stamp: string }) {
+function FractionProblem({ problem, stamp, bare }: { problem: PublicProblem; stamp: string; bare: boolean }) {
   const view = problem.fraction;
   if (!view) return null;
   const symbol = view.operator ? SYMBOL[view.operator] : "";
@@ -165,9 +226,9 @@ function FractionProblem({ problem, stamp }: { problem: PublicProblem; stamp: st
       )}
       <span className="op">=</span>
       <span className="stacked answer">
-        <InkPad id={fieldId(problem.id, "num")} digits={digitsFor(problem, "num")} stamp={stamp} />
+        <InkPad id={fieldId(problem.id, "num")} digits={digitsFor(problem, "num")} stamp={stamp} bare={bare} />
         <span className="frac-bar" />
-        <InkPad id={fieldId(problem.id, "den")} digits={digitsFor(problem, "den")} stamp={stamp} />
+        <InkPad id={fieldId(problem.id, "den")} digits={digitsFor(problem, "den")} stamp={stamp} bare={bare} />
       </span>
     </div>
   );
@@ -183,10 +244,22 @@ function Stacked({ num, den }: { num: number; den: number }) {
   );
 }
 
-function Operation({ problem, stamp }: { problem: PublicProblem; stamp: string }) {
+function Operation({ problem, stamp, bare }: { problem: PublicProblem; stamp: string; bare: boolean }) {
   const symbol = SYMBOL[problem.operator ?? "+"] ?? "+";
-  const pad = <InkPad id={problem.id} digits={problem.boxDigits ?? 2} stamp={stamp} />;
+  const pad = <InkPad id={problem.id} digits={problem.boxDigits ?? 2} stamp={stamp} bare={bare} />;
   if (problem.layout === "vertical") {
+    if (bare) {
+      return (
+        <div className="vmult">
+          <div>{problem.a}</div>
+          <div>
+            <span className="op">{symbol}</span> {problem.b}
+          </div>
+          <div className="vmult-line" />
+          {pad}
+        </div>
+      );
+    }
     const width = Math.max(String(problem.a ?? "").length, String(problem.b ?? "").length);
     return (
       <div className="vertical-sum">
@@ -196,6 +269,17 @@ function Operation({ problem, stamp }: { problem: PublicProblem; stamp: string }
           {String(problem.b).padStart(width, " ")}
         </div>
         <div className="v-line" />
+        {pad}
+      </div>
+    );
+  }
+  if (bare) {
+    return (
+      <div className="eq">
+        <span>{problem.a}</span>
+        <span className="op">{symbol}</span>
+        <span>{problem.b}</span>
+        <span>=</span>
         {pad}
       </div>
     );

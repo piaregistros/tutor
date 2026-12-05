@@ -22,10 +22,11 @@ export function useInk(): InkApi {
   return value;
 }
 
-export function InkPad({ id, digits, stamp }: { id: string; digits: number; stamp: string }) {
+export function InkPad({ id, digits, stamp, bare = false }: { id: string; digits: number; stamp: string; bare?: boolean }) {
   const ink = useInk();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawing = useRef<{ pointer: number; x: number; y: number } | null>(null);
+  const moved = useRef(false);
   const timer = useRef<number | null>(null);
   const [hint, setHint] = useState<number | null>(null);
   const [unsure, setUnsure] = useState(false);
@@ -36,11 +37,10 @@ export function InkPad({ id, digits, stamp }: { id: string; digits: number; stam
     const canvas = canvasRef.current;
     if (!canvas) return;
     prepare(canvas);
-    const context = canvas.getContext("2d");
-    context?.clearRect(0, 0, canvas.width, canvas.height);
+    canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
     setHint(null);
     setUnsure(false);
-  }, [stamp]);
+  }, [bare ? id : stamp]);
 
   function point(event: React.PointerEvent<HTMLCanvasElement>) {
     const canvas = canvasRef.current!;
@@ -60,7 +60,7 @@ export function InkPad({ id, digits, stamp }: { id: string; digits: number; stam
         .then((result) => {
           setHint(result.guess);
           setUnsure(result.value == null && result.guess != null);
-          if (result.value != null) ink.setValue(id, result.value);
+          ink.setValue(id, result.guess);
         })
         .catch(() => {
           setHint(null);
@@ -78,7 +78,8 @@ export function InkPad({ id, digits, stamp }: { id: string; digits: number; stam
     ink.setValue(id, null);
   }
 
-  if (locked) {
+  const ghost = hint ?? value;
+  if (locked && !bare) {
     return (
       <div className="ink locked">
         <div className="ink-face good">{value ?? ""}</div>
@@ -88,12 +89,13 @@ export function InkPad({ id, digits, stamp }: { id: string; digits: number; stam
   }
 
   return (
-    <div className="ink" style={{ ["--digits" as string]: digits }}>
+    <div className={bare ? "ink ink-free" : "ink"} style={{ ["--digits" as string]: digits }}>
       <canvas
         ref={canvasRef}
         className="ink-canvas"
         aria-label="Escribe el número"
         onPointerDown={(event) => {
+          if (locked) return;
           if (event.pointerType === "touch" && event.width > 42) return;
           event.preventDefault();
           ink.focus(id, digits);
@@ -101,13 +103,14 @@ export function InkPad({ id, digits, stamp }: { id: string; digits: number; stam
           if (!canvas) return;
           canvas.setPointerCapture(event.pointerId);
           const here = point(event);
+          moved.current = false;
           drawing.current = { pointer: event.pointerId, ...here };
           const context = canvas.getContext("2d");
           if (!context) return;
           context.strokeStyle = "#243044";
           context.lineCap = "round";
           context.lineJoin = "round";
-          context.lineWidth = Math.max(12, canvas.height * (0.075 + (event.pressure || 0.4) * 0.03));
+          context.lineWidth = Math.max(bare ? 8 : 12, canvas.height * (bare ? 0.055 : 0.075) + (event.pressure || 0.4) * (bare ? 2 : 4));
           context.beginPath();
           context.moveTo(here.x, here.y);
         }}
@@ -116,6 +119,7 @@ export function InkPad({ id, digits, stamp }: { id: string; digits: number; stam
           const canvas = canvasRef.current;
           if (!current || current.pointer !== event.pointerId || !canvas) return;
           const here = point(event);
+          if (Math.hypot(here.x - current.x, here.y - current.y) > 2) moved.current = true;
           const context = canvas.getContext("2d");
           if (!context) return;
           context.lineTo(here.x, here.y);
@@ -125,26 +129,101 @@ export function InkPad({ id, digits, stamp }: { id: string; digits: number; stam
         onPointerUp={(event) => {
           if (drawing.current?.pointer !== event.pointerId) return;
           drawing.current = null;
+          if (!moved.current) {
+            clear();
+            return;
+          }
           schedule();
         }}
         onPointerCancel={() => {
           drawing.current = null;
         }}
       />
-      <div className="ink-tools">
-        {hint != null && value == null ? (
-          <button type="button" className="recog unsure" onClick={() => ink.setValue(id, hint)}>
-            ¿{hint}?
+      {bare ? (
+        ghost != null && (
+          <button type="button" className={unsure ? "ghost-read unsure" : "ghost-read"} onClick={clear}>
+            {ghost}
           </button>
-        ) : (
-          <span className="recog">{value ?? ""}</span>
-        )}
-        <button type="button" className="text-btn" onClick={clear}>
-          Borrar
-        </button>
-        {unsure && value == null && <span className="tiny">Si no es, bórralo y escríbelo otra vez</span>}
-      </div>
+        )
+      ) : (
+        <div className="ink-tools">
+          {hint != null && value == null ? (
+            <button type="button" className="recog unsure" onClick={() => ink.setValue(id, hint)}>
+              ¿{hint}?
+            </button>
+          ) : (
+            <span className="recog">{value ?? ""}</span>
+          )}
+          <button type="button" className="text-btn" onClick={clear}>
+            Borrar
+          </button>
+          {unsure && value == null && <span className="tiny">Si no es, bórralo y escríbelo otra vez</span>}
+        </div>
+      )}
     </div>
+  );
+}
+
+export function ScratchPad({ stamp }: { stamp: string }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const drawing = useRef<{ pointer: number; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    prepare(canvas);
+    canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+  }, [stamp]);
+
+  function point(event: React.PointerEvent<HTMLCanvasElement>) {
+    const canvas = canvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((event.clientY - rect.top) / rect.height) * canvas.height,
+    };
+  }
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="scratch"
+      aria-label="Espacio para hacer la cuenta"
+      onPointerDown={(event) => {
+        if (event.pointerType === "touch" && event.width > 42) return;
+        event.preventDefault();
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        canvas.setPointerCapture(event.pointerId);
+        const here = point(event);
+        drawing.current = { pointer: event.pointerId, ...here };
+        const context = canvas.getContext("2d");
+        if (!context) return;
+        context.strokeStyle = "#243044";
+        context.lineCap = "round";
+        context.lineJoin = "round";
+        context.lineWidth = Math.max(6, canvas.height * 0.035);
+        context.beginPath();
+        context.moveTo(here.x, here.y);
+      }}
+      onPointerMove={(event) => {
+        const current = drawing.current;
+        const canvas = canvasRef.current;
+        if (!current || current.pointer !== event.pointerId || !canvas) return;
+        const here = point(event);
+        const context = canvas.getContext("2d");
+        if (!context) return;
+        context.lineTo(here.x, here.y);
+        context.stroke();
+        drawing.current = { pointer: event.pointerId, ...here };
+      }}
+      onPointerUp={() => {
+        drawing.current = null;
+      }}
+      onPointerCancel={() => {
+        drawing.current = null;
+      }}
+    />
   );
 }
 

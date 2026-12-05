@@ -22,7 +22,7 @@ export function Celebration({ story, onNext }: { story: Story; onNext: () => voi
   );
 }
 
-function Confetti() {
+export function Confetti() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;

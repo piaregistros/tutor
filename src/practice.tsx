@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { formatClock, formatMinuteSpan } from "../shared/format.ts";
+import { pointsFor } from "../shared/grading.ts";
 import { describeSet, IMPLEMENTED_LEVELS, levelTitle } from "../shared/levels.ts";
 import { fieldId, type LevelCode, type PublicProblem, type PublicSheet, type Story, type SubmitResponse } from "../shared/types.ts";
 import { ApiError, api } from "./api.ts";
 import { playChime, setSound, soundOn } from "./audio.ts";
-import { Celebration } from "./celebrate.tsx";
+import { Confetti } from "./celebrate.tsx";
 import { InkProvider, PinPad, type InkApi } from "./ink.tsx";
 import { ProblemView } from "./problems.tsx";
 import { loadDigitModel } from "./recognize.ts";
@@ -46,14 +46,16 @@ function Worksheet({
   const [values, setValues] = useState<Record<string, number | null>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeDigits, setActiveDigits] = useState(2);
-  const [cursor, setCursor] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [story, setStory] = useState<Story | null>(null);
+  const [burst, setBurst] = useState(false);
   const [leave, setLeave] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [now, setNow] = useState(0);
+  const [side, setSide] = useState(0);
+  const [markedView, setMarkedView] = useState(false);
+  const swipe = useRef<{ x: number; y: number } | null>(null);
   const phaseStart = useRef(performance.now());
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -79,11 +81,6 @@ function Worksheet({
     };
   }, [id, navigate]);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(performance.now()), 500);
-    return () => window.clearInterval(timer);
-  }, []);
-
   function applySheet(next: PublicSheet, resetCursor: boolean) {
     const initial: Record<string, number | null> = {};
     for (const problem of next.problems) {
@@ -94,9 +91,13 @@ function Worksheet({
     }
     setSheet(next);
     setValues(initial);
-    if (resetCursor) setCursor(0);
+    if (resetCursor) {
+      const perSide = next.perSide || Math.max(1, Math.ceil(next.problems.length / 2));
+      const firstWrong = next.problems.findIndex((problem) => next.wrongIds.includes(problem.id));
+      setSide(next.status === "correcting" && firstWrong >= perSide ? 1 : 0);
+      setMarkedView(next.status !== "active");
+    }
     phaseStart.current = performance.now();
-    setNow(performance.now());
     const first = next.problems.find((problem) => fieldsOf(problem).some((id) => !next.solved.some((item) => item.id === id)));
     const firstField = first ? fieldsOf(first).find((id) => !next.solved.some((item) => item.id === id)) : undefined;
     if (first && firstField) {
@@ -110,8 +111,6 @@ function Worksheet({
     ? sheet.problems.filter((problem) => (sheet.status === "correcting" ? sheet.wrongIds.includes(problem.id) : true))
     : [];
   const pendingFields = pendingProblems.flatMap((problem) => fieldsOf(problem));
-  const focused = Boolean(sheet && sheet.problems.every((problem) => problem.interaction === "choice"));
-  const queue = sheet ? sheet.problems.filter((problem) => pendingProblems.some((item) => item.id === problem.id)) : [];
   const ready = pendingFields.length > 0 && pendingFields.every((id) => values[id] != null);
 
   function update(problemId: string, value: number | null) {
@@ -139,12 +138,15 @@ function Worksheet({
       const elapsed = performance.now() - phaseStart.current;
       const answers = pendingFields.map((id) => ({ id, value: values[id] ?? null }));
       const result = await submit(sheet, answers, elapsed);
+      setMarkedView(true);
       if (result.completed && result.story) {
         setStory(result.story);
+        setBurst(result.firstPerfect || result.story.celebration === "perfect" || result.story.celebration === "set" || result.story.celebration === "level" || result.story.celebration === "program");
         playChime(result.story.celebration);
+        applySheet(result.sheet, false);
       } else {
         applySheet(result.sheet, true);
-        setNote("Casi. Estas las repasamos.");
+        setNote(null);
       }
     } catch (reason) {
       if (!sendAway(reason, id, navigate)) setError(reason instanceof Error ? reason.message : "No se ha podido corregir.");
@@ -168,67 +170,161 @@ function Worksheet({
     );
   }
 
-  const shown = focused ? queue[Math.min(cursor, Math.max(0, queue.length - 1))] : null;
-  const elapsed = Math.max(0, now - phaseStart.current);
+  const perSide = sheet.perSide || Math.max(1, Math.ceil(sheet.problems.length / 2));
+  const absolute = sheet.absoluteNumber || (sheet.setIndex < 0 ? 0 : sheet.setIndex * 10 + sheet.sheetIndex + 1);
+  const packetStart = Math.floor((Math.max(1, absolute) - 1) / 5) * 5 + 1;
+  const pages = Array.from({ length: 5 }, (_, index) => packetStart + index).flatMap((number) => [
+    { number, side: "a" as const },
+    { number, side: "b" as const },
+  ]);
+  const sideName = side === 0 ? "a" : "b";
+  const code = sheet.kind === "test" ? `${sheet.level} prueba` : `${sheet.level}${absolute}${sideName}`;
+  const sideProblems = sheet.problems.slice(side * perSide, side * perSide + perSide);
+  const showingMark = markedView || sheet.status !== "active";
+  const sideWrong = sideProblems.filter((problem) => sheet.wrongIds.includes(problem.id));
+  const sideScore = showingMark ? (sideWrong.length === 0 ? 100 : pointsFor(sideWrong.length)) : null;
+  const rows = sheet.format === "vertical" || sheet.format === "column" ? Math.max(1, perSide / 2) : 0;
+  const other = side === 0 ? 1 : 0;
+  const otherProblems = sheet.problems.slice(other * perSide, other * perSide + perSide);
+  const sideReady = sideProblems.every((problem) => fieldsOf(problem).filter((field) => !locked.has(field)).every((field) => values[field] != null));
+  const otherReady = otherProblems.every((problem) => fieldsOf(problem).filter((field) => !locked.has(field)).every((field) => values[field] != null));
+
+  function goSide(next: number) {
+    setSide(next === 0 ? 0 : 1);
+    setNote(null);
+  }
 
   return (
     <InkProvider value={apiInk}>
-      <main className="shell sheet-page">
-        <header className="sheet-top">
-          <button type="button" className="btn tiny" onClick={() => setLeave(true)}>
-            Salir
+      <main className="studio sheet-studio">
+        <header className="studio-bar">
+          <button type="button" className="bar-arrow" aria-label="Cara anterior" disabled={side === 0} onClick={() => goSide(0)}>
+            ‹
           </button>
-          <div>
-            <strong>
-              {sheet.kind === "test" ? "Prueba" : `Grupo ${sheet.setNumber}`} · {sheet.kind === "test" ? sheet.level : `Hoja ${sheet.sheetNumber}`}
-            </strong>
-            <div className="sub">{sheet.instruction}</div>
+          <div className="thumb-row">
+            {pages.map((page) => {
+              const on = page.number === absolute && page.side === sideName;
+              return (
+                <button
+                  key={`${page.number}${page.side}`}
+                  type="button"
+                  className={on ? "thumb on" : "thumb"}
+                  onClick={() => {
+                    if (sheet.kind === "test" || page.number === absolute) goSide(page.side === "a" ? 0 : 1);
+                    else setNote(page.number < absolute ? "Esa hoja ya está hecha." : "Termina esta hoja para abrir la siguiente.");
+                  }}
+                >
+                  <span>
+                    {sheet.level}
+                    {page.number}
+                    {page.side}
+                  </span>
+                </button>
+              );
+            })}
           </div>
-          <div className="timer">
-            <b>{formatClock(elapsed)}</b>
-            <span>{sheet.timed ? (sheet.sct ? `Referencia ${formatMinuteSpan(sheet.sct.minSec, sheet.sct.maxSec)}` : "Tiempo") : "Solo para verlo"}</span>
-          </div>
+          <button type="button" className="bar-arrow" aria-label="Cara siguiente" disabled={side === 1} onClick={() => goSide(1)}>
+            ›
+          </button>
+          {showingMark && <div className="result-flag">Resultado · {code}</div>}
         </header>
-        {sheet.problems.some((problem) => problem.interaction === "write") && (
-          <p className="sub write-hint">Escribe con el lápiz. Si el número no es el tuyo, pulsa Borrar y escríbelo otra vez.</p>
-        )}
-        {note && <p className="banner">{note}</p>}
-        {error && <p className="form-error">{error}</p>}
-        {focused && shown ? (
-          <ProblemView problem={shown} stamp={stampOf(sheet)} />
-        ) : (
-          <div className={sheet.problems.some((problem) => problem.layout === "long-multiply" || problem.layout === "long-division" || problem.kind === "fraction") ? "problem-grid single" : "problem-grid"}>
-            {sheet.problems.map((problem, index) => (
-              <ProblemView key={problem.id} problem={problem} index={index} stamp={stampOf(sheet)} />
-            ))}
-          </div>
-        )}
-        <footer className="sheet-bar">
-          {focused && (
-            <button type="button" className="btn" disabled={cursor === 0} onClick={() => setCursor((value) => Math.max(0, value - 1))}>
-              Atrás
-            </button>
-          )}
-          <div className="grow">
-            {focused
-              ? `${Math.min(cursor + 1, queue.length)} de ${queue.length}`
-              : `${pendingProblems.filter((problem) => fieldsOf(problem).every((id) => values[id] != null)).length} de ${pendingProblems.length}`}
-          </div>
-          {focused && cursor < queue.length - 1 ? (
-            <button
-              type="button"
-              className="btn primary"
-              disabled={shown ? values[shown.id] == null : true}
-              onClick={() => setCursor((value) => value + 1)}
+        <div
+          className="paper-scroll"
+          onPointerDown={(event) => {
+            const target = event.target as HTMLElement;
+            if (target.closest("canvas, button, a, input")) return;
+            swipe.current = { x: event.clientX, y: event.clientY };
+          }}
+          onPointerUp={(event) => {
+            if (!swipe.current) return;
+            const dx = event.clientX - swipe.current.x;
+            swipe.current = null;
+            if (Math.abs(dx) < 56) return;
+            goSide(dx < 0 ? 1 : 0);
+          }}
+        >
+          <article className="paper">
+            <div className="paper-top">
+              <div>
+                <div className="paper-code">{code}</div>
+                <div className="paper-title">{sheet.paperTitle || sheet.title}</div>
+              </div>
+              <table className="nota">
+                <tbody>
+                  <tr>
+                    <th>Nota</th>
+                    <td>A</td>
+                    <td>B</td>
+                    <td>C</td>
+                    <td>D</td>
+                  </tr>
+                  <tr>
+                    <th>Errores</th>
+                    <td>0</td>
+                    <td>1–2</td>
+                    <td>3–4</td>
+                    <td>5+</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p className="diamond">◆ {sheet.diamond || sheet.instruction}</p>
+            {note && <p className="paper-note">{note}</p>}
+            {error && <p className="form-error">{error}</p>}
+            <div
+              className={`paper-exercises format-${sheet.format || "horizontal"}`}
+              style={rows > 0 ? { gridTemplateRows: `repeat(${rows}, auto)` } : undefined}
             >
-              Siguiente
-            </button>
-          ) : (
-            <button type="button" className="btn primary" disabled={!ready || busy} onClick={() => void check()}>
-              {busy ? "Miro…" : "Comprobar"}
-            </button>
-          )}
-        </footer>
+              {sideProblems.map((problem, index) => (
+                <ProblemView
+                  key={problem.id}
+                  problem={problem}
+                  index={side * perSide + index}
+                  stamp={`${sheet.id}:${problem.id}`}
+                  paper
+                  marked={showingMark}
+                  wrong={sheet.wrongIds.includes(problem.id)}
+                />
+              ))}
+            </div>
+            {showingMark && sideScore != null && (
+              <div className="mark-layer" aria-hidden="true">
+                <div className="mark-score">{sideScore}</div>
+                {sideWrong.length === 0 && <div className="mark-ring" />}
+              </div>
+            )}
+          </article>
+        </div>
+        <button type="button" className="exit-tab" onClick={() => setLeave(true)}>
+          Salir
+        </button>
+        {story ? (
+          <button type="button" className="side-tab" onClick={() => navigate(`/nino/${id}`)}>
+            Seguir
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="side-tab"
+            disabled={busy || !sideReady || (otherReady && !ready)}
+            onClick={() => {
+              if (!otherReady) {
+                goSide(other);
+                return;
+              }
+              void check();
+            }}
+          >
+            {busy ? "Miro…" : otherReady ? "Corregir" : "Otra cara"}
+          </button>
+        )}
+        {story && (
+          <div className="story-toast">
+            <strong>{story.title}</strong>
+            <p>{story.body}</p>
+          </div>
+        )}
+        {burst && story && <Confetti />}
         {leave && (
           <div className="overlay">
             <div className="card">
@@ -245,7 +341,6 @@ function Worksheet({
             </div>
           </div>
         )}
-        {story && <Celebration story={story} onNext={() => navigate(`/nino/${id}`)} />}
       </main>
     </InkProvider>
   );
@@ -412,10 +507,6 @@ function Waiting({ text }: { text: string }) {
       </div>
     </main>
   );
-}
-
-function stampOf(sheet: PublicSheet): string {
-  return `${sheet.id}:${sheet.status}:${sheet.wrongIds.join(".")}`;
 }
 
 function sendAway(reason: unknown, id: string, navigate: ReturnType<typeof useNavigate>): boolean {
